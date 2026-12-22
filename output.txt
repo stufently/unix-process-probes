@@ -1,0 +1,55 @@
+# docker build -t local/unix-process-probes .
+# docker run --rm --network none -u 1002:1002 -v "$PWD":/e:ro local/unix-process-probes bash /e/run.sh
+# 2026-12-22, debian:trixie-slim; повторный прогон 22.12 16:14 UTC дал тот же вывод
+== versions
+7.0.0-38-generic
+GNU bash, version 5.2.37(1)-release (x86_64-pc-linux-gnu)
+Python 3.13.5
+pgrep from procps-ng 4.0.4
+jq-1.7
+== pid1: bash
+== A1: simple command via bash -c (may exec without fork)
+rc=1
+== A2: compound command via bash -c (like an agent's Bash tool)
+15 bash -c pgrep -fa 'marker-zz9-not-running'; echo inner_rc=$?
+inner_rc=0
+== A3: same with -A (ignore ancestors)
+inner_rc=1
+== A4: bracket trick
+inner_rc=1
+== A5: until-loop with timeout guard
+timeout_rc=124
+== A6: pkill -f kills own wrapper
+Terminated
+outer_rc=143 (143=SIGTERM)
+== B: pkill -x sleep hits every sleep of the uid
+37 dead
+38 dead
+39 dead
+== C: MagicMock pid
+int(MagicMock().pid) = 1
+operator.index(MagicMock()) = 1
+my pid 42 getpgid(1) = 1
+killpg target pgid = 1 => syscall kill(-1, SIGTERM)
+victim 43 pgid 43 returncode -15
+victim 44 pgid 44 returncode -15
+victim 45 pgid 45 returncode -15
+== D: strace of os.killpg(os.getpgid(MagicMock().pid))
+49    getpgid(1)                        = 1
+49    kill(-1, SIGTERM)                 = 0
+== E: guarded stop_tree
+mock: refuse to signal pid=<MagicMock name='mock.pid' id='129295519738784'>
+child group rc: -15 | unrelated victim alive: True
+== F: hook core
+True   reparse-all
+False  [r]eparse-all
+False  ^python3 worker.py
+True   a.b
+== G: when does bash -c keep itself in the process list
+pgrep -fa 'marker-zz9-not-running'       found=0
+true && pgrep -fa 'marker-zz9-not-running' found=0
+pgrep -fa 'marker-zz9-not-running'; echo found=1
+pgrep -fa 'marker-zz9-not-running' >/tmp/o.txt found=1
+pgrep -fa 'marker-zz9-not-running' 2>&1  found=1
+trap 'echo' EXIT; pgrep -fa 'marker-zz9-not-running' found=1
+pgrep -fa 'marker-zz9-not-running' | cat found=1
